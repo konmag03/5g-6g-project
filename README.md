@@ -1,136 +1,77 @@
-Explainable Attack Detection in 5G Networks (UNSW-NB15)
+# Arclight
 
-Binary classification of network traffic as normal or attack, using gradient-boosted trees (XGBoost) and a neural network (MLP), with model explanations produced via SHAP and LightSHAP.
+**A browser-based serious game for studying how people use AI advice when making decisions.**
+Built as the experimental instrument for a thesis in Human–AI Interaction at the Department of Computer Engineering and Informatics, University of Patras.
 
-ROC curve of the tuned XGBoost model
-_________________________________________________________________________________________________________
-Overview
+<!-- Add 2–3 screenshots here, e.g. ![Decision screen](docs/img/decision-screen.png) -->
 
-Intrusion detection systems in 5G/6G environments must flag malicious traffic reliably and, ideally, explain why a connection was flagged. This project builds and compares two models on the UNSW-NB15 benchmark and uses explainability methods to inspect which traffic features drive their predictions.
+## What it is
 
--Task: binary classification (0 = normal, 1 = attack)
+Participants play through a branching story. At key moments they face a decision, receive advice from an AI assistant, and make a final choice. The game records what each participant chose and when, so the thesis can analyse how AI advice shapes human judgment.
 
--Models: XGBoost and a Multilayer Perceptron (scikit-learn MLPClassifier)
+The game is a complete research pipeline, not just a front end:
 
--Tuning: Optuna, with 10-fold stratified cross-validation
+| Layer | What it does |
+|---|---|
+| **Game client** | Vanilla HTML/CSS/JavaScript (ES modules), no runtime dependencies. A state machine drives consent, questionnaires, the story, and debriefing. |
+| **Content engine** | Branching story with 31 dilemma entries and 20,331 possible paths, validated automatically before every release. |
+| **Backend** | Supabase (PostgreSQL) with a write-ahead queue in the client, so no response is lost on a flaky connection. |
+| **Analysis** | Python (pandas, numpy, scipy) scoring pipeline with an equivalent R model, kept separate from the public client. |
+| **Hosting** | Netlify, publishing only the files the game needs, with a strict Content Security Policy and security headers. |
+| **Operations** | GitHub Actions keep-alive for the database; checklists and a data dictionary for the study. |
 
--Explainability: TreeSHAP (XGBoost), KernelSHAP (MLP), LightSHAP comparison
+## Engineering highlights
 
--Stack: Python, pandas, scikit-learn, XGBoost, Optuna, SHAP, Jupyter
+- **Research-grade data integrity:** progress survives page refresh without duplicate rows, participant codes come from a database registry, and an integrity report flags incomplete or invalid runs before analysis.
+- **Ethics and privacy by design:** informed consent, withdrawal with data deletion, and a debriefing screen are part of the flow. Participant data and the scoring key are excluded from version control and from hosting.
+- **No answer leakage:** the code shipped to the browser contains no scoring information; scoring happens offline from the logged choices.
+- **Tested:** path-exhaustive content checks (every story path is played), unit tests for the engine and story parser, and simulated-participant tests for the analysis code.
+- **Greek-language UI** for the participant experience.
 
-_________________________________________________________________________________________________________
-Dataset
+## Tech stack
 
-UNSW-NB15 (official training and testing partitions, included in dataset/).
+JavaScript (ES modules) · HTML/CSS · Supabase / PostgreSQL · Python · R · Netlify · GitHub Actions
 
-   Item	                        Detail
-Training set	        | 175,341 records, 45 columns
+## Repository layout
 
-Target	              | label (0 = normal, 1 = attack)
+```
+index.html, style.css   single-page app
+js/                     game engine (state machine, UI, logging client, content loader)
+data/                   dilemma and screen content (JSON)
+assets/                 backgrounds
+analysis/               scoring and statistics (Python, R) with tests
+tools/                  content validation and test scripts (Node)
+docs/                   database setup, data dictionary, test checklist
+netlify.toml            hosting and security headers
+```
 
-Dropped columns	     | id (identifier), attack_cat (not needed for binary classification)
+## Running locally
 
-Categorical features	  | proto, service, state (one-hot encoded; 194 features after encoding)
+The game loads JSON with `fetch()`, so it needs a local web server (it does not work from `file://`):
 
+```bash
+python3 -m http.server 8000   # then open http://localhost:8000/
+```
 
-_________________________________________________________________________________________________________
-Methodology
-1. Preprocessing: drop non-informative columns, one-hot encode categorical features, align train/test columns, and scale all features to [0, 1] with Min-Max scaling.
-2. XGBoost: XGBClassifier (binary:logistic). Optuna tunes learning_rate, max_depth, gamma and n_estimators, optimising accuracy under 10-fold stratified cross-validation (10 trials).
-3. MLP: Optuna tunes the number of hidden layers (1–3), units per layer, activation (relu/tanh), alpha (L2 regularisation) and the initial learning rate, with the same 10-fold protocol (5 trials).
-4. Evaluation: accuracy, precision, recall, F1 and ROC AUC on the official held-out test set, plus ROC curves and confusion matrices for both models.
-5. Explainability: SHAP summary (beeswarm) and related plots for both models, and a LightSHAP comparison.
+Configuration lives in `js/config.js`. Connecting your own backend requires a Supabase project set up with the SQL in `docs/` (see `docs/supabase-setup.md`).
 
-_________________________________________________________________________________________________________
-Results (held-out test set)
+### Tests
 
-   Model	   --------------           Accuracy	     ----      Precision	   ----      Recall	 ----     F1	 ----        ROC AUC
+```bash
+node tools/check-paths.mjs        # plays all story paths
+node tools/check-choices.mjs      # checks that answer options are neutral
+node tools/test-story-format.mjs
+node tools/test-engine.mjs
+python3 -m pytest analysis
+```
 
-XGBoost (tuned)	----   87.55%	    ----        0.8242	 ----        0.9837	----      0.8969	----   0.9838
+## Limitations
 
-MLP (tuned)	   ---------      86.09%	  ----          0.8083	   ----      0.9797	  ----    0.8858	----   0.9792
+- Designed for desktop screens; not yet tested on real Safari or mobile devices.
+- The database tests ran against a local PostgreSQL with a PostgREST emulation rather than the live project.
+- One scale (trust items) is an unvalidated Greek adaptation.
 
-_________________________________________________________________________________________________________
-Best hyperparameters found:
+## Author
 
--XGBoost: learning_rate≈0.194, max_depth=7, gamma≈0.496, n_estimators=111 (CV accuracy 0.9593)
-
--MLP: 3 hidden layers (86 / 37 / 27 units), tanh, alpha≈2.3e-5, learning_rate_init≈3.1e-4 (CV accuracy 0.9461)
-
-_________________________________________________________________________________________________________
-Observations
-
--XGBoost outperforms the MLP on every metric, consistent with the common finding that tree ensembles are strong on tabular data.
-
--Both models reach very high recall (~0.98), which matters most for intrusion detection, where a missed attack is costlier than a false alarm. Precision is lower (~0.81–0.82), so false alarms remain the main weakness.
-
--Cross-validation accuracy (~0.95–0.96) is clearly higher than test accuracy (~0.86–0.88), which points to a distribution gap between the official training and testing partitions rather than overfitting to a single split.
-
--The MLP search used only 5 trials, so its result is a lower bound on what a longer search could achieve.
-
-_________________________________________________________________________________________________________
-Repository structure
-
-.
-
-├── 5G_PROJECT.ipynb # Full pipeline: preprocessing, tuning, evaluation, explainability
-
-├── dataset/
-
-│   ├── UNSW_NB15_training-set(in).csv
-
-│   └── UNSW_NB15_testing-set(in).csv
-
-├── roc_curve_tuned_xgboost.png
-
-└── README.md
-
-_________________________________________________________________________________________________________
-Getting started
-
-*Requirements: Python 3.10+*
-
-*bash*
-git clone https://github.com/konmag03/5g-6g-project.git
-cd 5g-6g-project
-pip install pandas numpy matplotlib scikit-learn xgboost optuna shap lightshap jupyter
-jupyter notebook 5G_PROJECT.ipynb
-
-*Run all cells in order. The notebook reads the data from the dataset/ folder:*
-
-*python*
-train_df = pd.read_csv('dataset/UNSW_NB15_training-set(in).csv')
-test_df  = pd.read_csv('dataset/UNSW_NB15_testing-set(in).csv')
-
-*Hyperparameter tuning with 10-fold cross-validation is compute-intensive; the 5-trial MLP search alone took about 9 minutes in the recorded run.*
-
-_________________________________________________________________________________________________________
-Metrics in an intrusion-detection context
-
--Recall: share of real attacks that were detected.
-
--Precision: share of raised alarms that were real attacks.
-
--F1-score: balance between precision and recall.
-
--ROC AUC: how well the model separates normal from malicious traffic across all thresholds.
-
-_________________________________________________________________________________________________________
-Possible extensions
-
--Longer Optuna searches and optimising F1 or recall instead of accuracy
-
--Decision-threshold tuning to trade recall against false alarms
-
--Multi-class classification on attack_cat
-
--Top-k feature selection guided by SHAP importance
-
-_________________________________________________________________________________________________________
-References
-
--Moustafa, N., & Slay, J. UNSW-NB15 dataset. Dataset page
-
--Optuna · SHAP
-
--Grinsztajn et al., Why do tree-based models still outperform deep learning on typical tabular data? arXiv:2207.08815
+Konstantina Magalou — University of Patras, CEID
+Supervisor: Michael Xenos
