@@ -1,147 +1,136 @@
-Explainable Classification of 5G Network Accesses (Normal vs Attack)
+Explainable Attack Detection in 5G Networks (UNSW-NB15)
 
-1. Project Overview
-   This project implements binary classification for detecting malicious network accesses in a 5G environment using the UNSW-NB15 dataset.
+Binary classification of network traffic as normal or attack, using gradient-boosted trees (XGBoost) and a neural network (MLP), with model explanations produced via SHAP and LightSHAP.
 
-The prediction task is:
-0 → Normal (benign)
-1 → Attack (malicious)
+ROC curve of the tuned XGBoost model
+_________________________________________________________________________________________________________
+Overview
 
-The pipeline includes:
--Data preprocessing for tabular machine learning
--Training and tuning of a Machine Learning model (XGBoost)
--Training and tuning of a Deep Learning model (MLP)
--Model evaluation using standard classification metrics
--ROC curve analysis and model comparison
+Intrusion detection systems in 5G/6G environments must flag malicious traffic reliably and, ideally, explain why a connection was flagged. This project builds and compares two models on the UNSW-NB15 benchmark and uses explainability methods to inspect which traffic features drive their predictions.
 
-2. Dataset
-   UNSW-NB15 Dataset
-   https://research.unsw.edu.au/projects/unsw-nb15-dataset
+-Task: binary classification (0 = normal, 1 = attack)
 
-The dataset contains labeled network traffic features suitable for supervised learning.
+-Models: XGBoost and a Multilayer Perceptron (scikit-learn MLPClassifier)
 
-Modeling choices:
-Removed:
-id (non-informative identifier)
-attack_cat (not needed for binary classification)
-Target variable:
-label (0 = normal, 1 = attack)
+-Tuning: Optuna, with 10-fold stratified cross-validation
 
-3. Pipeline
-   3.1 Preprocessing
-   The following steps are applied:
+-Explainability: TreeSHAP (XGBoost), KernelSHAP (MLP), LightSHAP comparison
 
--Load train/test datasets
--Remove non-relevant features (id, attack_cat)
--Split into features and target
--One-hot encoding for categorical features:
-proto, service, state
--Alignment of train/test features after encoding
--Min-Max scaling to range [0, 1]
+-Stack: Python, pandas, scikit-learn, XGBoost, Optuna, SHAP, Jupyter
 
-3.2 Machine Learning Model - XGBoost
-Model: XGBClassifier
-Objective: binary:logistic
-Hyperparameter tuning using Optuna
-Evaluation with 10-fold Stratified Cross Validation
+_________________________________________________________________________________________________________
+Dataset
 
-Tuned parameters include:
--learning_rate
--max_depth
--gamma
--n_estimators
+UNSW-NB15 (official training and testing partitions, included in dataset/).
 
-3.3 Deep Learning Model - MLP
-Model: MLPClassifier (Multilayer Perceptron)
-Fully connected neural network for tabular data
-Hyperparameter tuning using Optuna
-Evaluation with 10-fold Stratified Cross Validation
+   Item	                        Detail
+Training set	        | 175,341 records, 45 columns
 
-Tuned parameters include:
--Number of hidden layers
--Neurons per layer
--Activation function (relu, tanh)
--Learning rate
--L2 regularization (alpha)
+Target	              | label (0 = normal, 1 = attack)
 
-3.4 Evaluation
-Models are evaluated on the test set using:
--Accuracy
--Precision
--Recall
--F1-score
--ROC AUC
+Dropped columns	     | id (identifier), attack_cat (not needed for binary classification)
 
-Additionally:
-ROC curve for XGBoost
-Comparative ROC curve (XGBoost vs MLP)
+Categorical features	  | proto, service, state (one-hot encoded; 194 features after encoding)
 
-4. Results Summary
-   XGBoost achieves high accuracy and stable performance
-   MLP performs well but is more sensitive to hyperparameters
 
-Overall:
-XGBoost provides better separation between normal and attack traffic
-Results are consistent with literature on tabular data modeling
+_________________________________________________________________________________________________________
+Methodology
+1. Preprocessing: drop non-informative columns, one-hot encode categorical features, align train/test columns, and scale all features to [0, 1] with Min-Max scaling.
+2. XGBoost: XGBClassifier (binary:logistic). Optuna tunes learning_rate, max_depth, gamma and n_estimators, optimising accuracy under 10-fold stratified cross-validation (10 trials).
+3. MLP: Optuna tunes the number of hidden layers (1–3), units per layer, activation (relu/tanh), alpha (L2 regularisation) and the initial learning rate, with the same 10-fold protocol (5 trials).
+4. Evaluation: accuracy, precision, recall, F1 and ROC AUC on the official held-out test set, plus ROC curves and confusion matrices for both models.
+5. Explainability: SHAP summary (beeswarm) and related plots for both models, and a LightSHAP comparison.
 
-5. Repository Structure
-   project/
-   │
-   ├── preprocessing_train_and_evaluate.ipynb
-   ├── dataset/
-   │ ├── UNSW_NB15_training-set(in).csv
-   │ └── UNSW_NB15_testing-set(in).csv
-   │
-   ├── roc_curve_tuned_xgboost.png
-   └── README.md
+_________________________________________________________________________________________________________
+Results (held-out test set)
 
-6. Installation
-   -Requirements
-   -Python 3.10+
-   -Required libraries:
-   -pandas
-   -numpy
-   -matplotlib
-   -scikit-learn
-   -xgboost
-   -optuna
-   -jupyter
-   -Install dependencies
-   -pip install pandas numpy matplotlib scikit-learn xgboost optuna -jupyter
+   Model	   --------------           Accuracy	     ----      Precision	   ----      Recall	 ----     F1	 ----        ROC AUC
 
-7. Running the Project
-   Open the notebook:
-   preprocessing_train_and_evaluate.ipynb
-   Run all cells sequentially
-   Important note:
+XGBoost (tuned)	----   87.55%	    ----        0.8242	 ----        0.9837	----      0.8969	----   0.9838
 
-The notebook may contain absolute file paths.
-Update them to relative paths:
+MLP (tuned)	   ---------      86.09%	  ----          0.8083	   ----      0.9797	  ----    0.8858	----   0.9792
 
+_________________________________________________________________________________________________________
+Best hyperparameters found:
+
+-XGBoost: learning_rate≈0.194, max_depth=7, gamma≈0.496, n_estimators=111 (CV accuracy 0.9593)
+
+-MLP: 3 hidden layers (86 / 37 / 27 units), tanh, alpha≈2.3e-5, learning_rate_init≈3.1e-4 (CV accuracy 0.9461)
+
+_________________________________________________________________________________________________________
+Observations
+
+-XGBoost outperforms the MLP on every metric, consistent with the common finding that tree ensembles are strong on tabular data.
+
+-Both models reach very high recall (~0.98), which matters most for intrusion detection, where a missed attack is costlier than a false alarm. Precision is lower (~0.81–0.82), so false alarms remain the main weakness.
+
+-Cross-validation accuracy (~0.95–0.96) is clearly higher than test accuracy (~0.86–0.88), which points to a distribution gap between the official training and testing partitions rather than overfitting to a single split.
+
+-The MLP search used only 5 trials, so its result is a lower bound on what a longer search could achieve.
+
+_________________________________________________________________________________________________________
+Repository structure
+
+.
+
+├── 5G_PROJECT.ipynb # Full pipeline: preprocessing, tuning, evaluation, explainability
+
+├── dataset/
+
+│   ├── UNSW_NB15_training-set(in).csv
+
+│   └── UNSW_NB15_testing-set(in).csv
+
+├── roc_curve_tuned_xgboost.png
+
+└── README.md
+
+_________________________________________________________________________________________________________
+Getting started
+
+*Requirements: Python 3.10+*
+
+*bash*
+git clone https://github.com/konmag03/5g-6g-project.git
+cd 5g-6g-project
+pip install pandas numpy matplotlib scikit-learn xgboost optuna shap lightshap jupyter
+jupyter notebook 5G_PROJECT.ipynb
+
+*Run all cells in order. The notebook reads the data from the dataset/ folder:*
+
+*python*
 train_df = pd.read_csv('dataset/UNSW_NB15_training-set(in).csv')
-test_df = pd.read_csv('dataset/UNSW_NB15_testing-set(in).csv')
+test_df  = pd.read_csv('dataset/UNSW_NB15_testing-set(in).csv')
 
-8. Interpretation of Metrics
-   Recall → ability to detect actual attacks
-   Precision → reliability of attack predictions
-   F1-score → balance between precision and recall
-   ROC AUC → overall discrimination ability
+*Hyperparameter tuning with 10-fold cross-validation is compute-intensive; the 5-trial MLP search alone took about 9 minutes in the recorded run.*
 
-In cybersecurity applications:
+_________________________________________________________________________________________________________
+Metrics in an intrusion-detection context
 
-High recall is critical to avoid missing attacks, while maintaining acceptable precision.
+-Recall: share of real attacks that were detected.
 
-9. Notes & Future Work
-   The following extensions are planned for full compliance with the project requirements:
+-Precision: share of raised alarms that were real attacks.
 
-SHAP explainability (TreeSHAP & DeepSHAP)
-Feature importance visualizations (beeswarm, waterfall, etc.)
-Top-k feature selection experiment
-LightSHAP comparison (performance & speed)
+-F1-score: balance between precision and recall.
 
-10. References
-    -UNSW-NB15 Dataset: https://research.unsw.edu.au/projects/unsw-nb15-dataset
-    -Optuna: https://optuna.org/
-    -SHAP: https://shap.readthedocs.io/
-    -Tabular ML discussion: https://mindfulmodeler.substack.com/p/tabularml-is-about-to-get-weird
-    -Research paper: https://arxiv.org/abs/2207.08815
+-ROC AUC: how well the model separates normal from malicious traffic across all thresholds.
+
+_________________________________________________________________________________________________________
+Possible extensions
+
+-Longer Optuna searches and optimising F1 or recall instead of accuracy
+
+-Decision-threshold tuning to trade recall against false alarms
+
+-Multi-class classification on attack_cat
+
+-Top-k feature selection guided by SHAP importance
+
+_________________________________________________________________________________________________________
+References
+
+-Moustafa, N., & Slay, J. UNSW-NB15 dataset. Dataset page
+
+-Optuna · SHAP
+
+-Grinsztajn et al., Why do tree-based models still outperform deep learning on typical tabular data? arXiv:2207.08815
